@@ -15,6 +15,7 @@ const sessionBadge = document.getElementById("session-badge");
 const feedbackText = document.getElementById("feedback-text");
 const quizGrid = document.getElementById("quiz-grid");
 const contextBtn = document.getElementById("btn-context");
+const harmonyContainer = document.getElementById("harmony-context-container");
 
 const navIntervalsBtn = document.getElementById("nav-intervals");
 const navChordsBtn = document.getElementById("nav-chords");
@@ -120,8 +121,10 @@ async function ensureAudioReady() {
   if (engine.synth && engine.synth.ctx && engine.synth.ctx.state === "suspended") {
     await engine.synth.ctx.resume();
   }
-  engine.setMode(controls.state.soundMode);
-  engine.setTuning(controls.state.tuning);
+  if (controls) {
+    engine.setMode(controls.state.soundMode);
+    engine.setTuning(controls.state.tuning);
+  }
 }
 
 async function playCurrentExercise(opts) {
@@ -147,21 +150,6 @@ async function playCurrentExercise(opts) {
   }, delayBeforeNotes * 1000);
 
   playbackTimers.push(timerId);
-}
-
-async function playChordExercise(ex) {
-  if (!ex) return;
-  clearPlaybackTimers();
-  await ensureAudioReady();
-
-  const stagger = controls.getStaggerSeconds();
-  const isArp = ex.playbackStyle !== "harmonic";
-
-  engine.playChord(ex.playbackNotes, {
-    mode: isArp ? "melodic" : "harmonic",
-    stagger: Math.max(0.28, stagger * 0.6),
-    duration: Math.max(1.4, stagger * 1.6),
-  });
 }
 
 async function playContextSequence() {
@@ -221,31 +209,67 @@ async function playContextSequence() {
 }
 
 // 2. Initialize Collapsible Harmony Context Drawer
-const harmonyDrawer = new HarmonyContextDrawer(
-  document.getElementById("harmony-context-container"),
-  {
-    onPlayNotes: async (notes, opts = {}) => {
-      const duration = opts.duration || 1.2;
-      const mode = opts.mode || "harmonic";
-      const stagger = opts.stagger || 0.35;
-      await ensureAudioReady();
-      engine.playChord(notes, { mode: mode, stagger: stagger, duration: duration });
-    },
-    onRenderStaff: (notes, mode, keySig) => {
-      staff.renderNotes(notes, mode, keySig);
-    },
-    onRenderScore: (satbChords, keySig, activeIndex) => {
-      if (typeof staff.renderSATBScore === "function") {
-        staff.renderSATBScore(satbChords, keySig, activeIndex);
-      } else if (satbChords[activeIndex]) {
-        staff.renderNotes(satbChords[activeIndex].notes, "harmonic", keySig);
-      }
-    },
-    getStepDuration: () => Math.max(0.65, controls.getStaggerSeconds() * 1.2),
-    registerTimer: (id) => playbackTimers.push(id),
-    clearTimers: clearPlaybackTimers,
-  }
-);
+const harmonyDrawer = new HarmonyContextDrawer(harmonyContainer, {
+  onPlayChord: async (chordObj) => {
+    if (!currentExercise || !chordObj) return;
+    clearPlaybackTimers();
+    await ensureAudioReady();
+
+    const beat = controls.getStaggerSeconds();
+    const activeSig = chordObj.keySignature || currentExercise.keySignature;
+    feedbackText.textContent =
+      "4-Part Chord — " + chordObj.symbol + " (" + chordObj.roman + "): " + chordObj.roleDesc;
+    staff.renderProgressionSATB([chordObj], 0, activeSig);
+    engine.playChord(chordObj.voices, {
+      mode: "harmonic",
+      duration: Math.max(1.4, beat * 2),
+    });
+  },
+  onPlayProgression: async (prog) => {
+    if (!currentExercise || !prog) return;
+    clearPlaybackTimers();
+    await ensureAudioReady();
+
+    const stepSec = Math.max(0.85, controls.getStaggerSeconds() * 1.45);
+    const activeSig = prog.keySignature || currentExercise.keySignature;
+
+    prog.steps.forEach((step, idx) => {
+      const timerId = setTimeout(() => {
+        const star = step.isTarget ? " ★ (Target interval)" : "";
+        feedbackText.textContent =
+          "Bar " +
+          (idx + 1) +
+          "/" +
+          prog.steps.length +
+          " (" +
+          prog.label +
+          ") — " +
+          step.symbol +
+          " (" +
+          step.roman +
+          ")" +
+          star;
+
+        const visibleBars = prog.steps.slice(0, idx + 1);
+        staff.renderProgressionSATB(visibleBars, idx, activeSig);
+
+        engine.playChord(step.voices, {
+          mode: "harmonic",
+          duration: stepSec * 0.92,
+        });
+
+        if (idx === prog.steps.length - 1) {
+          const finishTimer = setTimeout(() => {
+            staff.renderProgressionSATB(prog.steps, -1, activeSig);
+          }, stepSec * 950);
+          playbackTimers.push(finishTimer);
+        }
+      }, idx * stepSec * 1000);
+
+      playbackTimers.push(timerId);
+    });
+  },
+});
 
 // 3. Initialize Controls Panel
 const controls = new ControlsPanel(
@@ -254,24 +278,25 @@ const controls = new ControlsPanel(
   {
     onKeyChange: (keyTonic, scaleType) => {
       clearPlaybackTimers();
-      harmonyDrawer.hide();
-      if (keyTonic === "random") {
-        staff.setKeySignature(null);
-        feedbackText.textContent = "Random Key active — click 'New Interval' to draw a key.";
-      } else if (keyTonic === "chromatic") {
+      harmonyDrawer.reset();
+      if (keyTonic === "chromatic") {
         staff.setKeySignature(null);
         feedbackText.textContent =
-          "Fully Chromatic active — click 'New Interval' for any starting note.";
+          "Fully Chromatic active — any starting note & interval. Click 'New Interval' to start.";
+      } else if (keyTonic === "random") {
+        staff.setKeySignature(null);
+        feedbackText.textContent = "Random Key active — click 'New Interval' to draw a key.";
       } else {
         const vexSig = generator.getVexKeySignature(keyTonic, scaleType);
         staff.setKeySignature(vexSig);
         const label = generator.getKeyDisplayName(keyTonic, scaleType);
-        feedbackText.textContent = "Selected Key: " + label + " — click 'New Interval' to start.";
+        feedbackText.textContent =
+          "Selected Key: " + label + " (Tonic = " + keyTonic + ") — click 'New Interval' to start.";
       }
     },
     onNewExercise: (opts) => {
       clearPlaybackTimers();
-      harmonyDrawer.hide();
+      harmonyDrawer.reset();
       currentExerciseAnswered = false;
       currentExercise = generator.createExercise({
         allowedIntervals: opts.allowedIntervals,
@@ -283,14 +308,20 @@ const controls = new ControlsPanel(
       staff.renderEmptyStaff(currentExercise.keySignature);
       contextBtn.classList.add("hidden");
 
-      const keyPrefix = currentExercise.activeKeyTonic
-        ? "Key: " +
+      if (currentExercise.isChromatic) {
+        feedbackText.textContent =
+          "Fully Chromatic (No fixed key) — Listen and identify the interval...";
+      } else {
+        const roleLabel = opts.direction === "descending" ? "Higher Note" : "Lower Note";
+        feedbackText.textContent =
+          "Key: " +
           currentExercise.activeKeyLabel +
-          " (Tonic = " +
+          " (Tonic " +
           currentExercise.activeKeyTonic +
-          ") — "
-        : "Chromatic Mode — ";
-      feedbackText.textContent = keyPrefix + "Listen and identify the interval below...";
+          " = " +
+          roleLabel +
+          ") — Listen and identify...";
+      }
 
       resetQuizButtons();
       playCurrentExercise(opts);
@@ -325,17 +356,28 @@ const controls = new ControlsPanel(
 
 // 4. Initialize Single Chords & Inversions Panel
 const chordPanel = new ChordQuizPanel(chordQuizContainer, {
-  onNewChord: (opts) => {
+  onNewChord: async (opts) => {
     clearPlaybackTimers();
+    await ensureAudioReady();
     currentChordAnswered = false;
     currentChordExercise = chordGenerator.createExercise(opts);
     staff.renderEmptyStaff(null);
-    chordPanel.resetForNewQuestion();
-    playChordExercise(currentChordExercise);
+    chordPanel.resetFeedback();
+    engine.playChord(currentChordExercise.playbackNotes, {
+      mode: currentChordExercise.playbackMode,
+      stagger: opts.stagger,
+      duration: Math.max(1.5, opts.stagger * 1.6),
+    });
   },
-  onRepeatChord: () => {
+  onRepeatChord: async (opts) => {
     if (!currentChordExercise) return;
-    playChordExercise(currentChordExercise);
+    clearPlaybackTimers();
+    await ensureAudioReady();
+    engine.playChord(currentChordExercise.playbackNotes, {
+      mode: currentChordExercise.playbackMode,
+      stagger: opts.stagger,
+      duration: Math.max(1.5, opts.stagger * 1.6),
+    });
   },
   onRevealChord: () => {
     if (!currentChordExercise) return;
@@ -351,10 +393,14 @@ const chordPanel = new ChordQuizPanel(chordQuizContainer, {
       renderSessionUI();
     }
     staff.renderNotes(currentChordExercise.voicedNotes, "harmonic", null);
-    chordPanel.revealAnswer(currentChordExercise);
+    chordPanel.showReveal(currentChordExercise);
   },
   onGuessChord: (guessedId, btn) => {
-    if (!currentChordExercise) return;
+    if (!currentChordExercise) {
+      chordPanel.resetFeedback("Click 'New Chord' first to start!");
+      return;
+    }
+
     const isCorrect = guessedId === currentChordExercise.chordDef.id;
     const isFirstTry = !currentChordAnswered;
 
@@ -371,64 +417,59 @@ const chordPanel = new ChordQuizPanel(chordQuizContainer, {
     }
 
     if (isCorrect) {
-      btn.classList.add("correct");
       staff.renderNotes(currentChordExercise.voicedNotes, "harmonic", null);
-      chordPanel.revealAnswer(currentChordExercise);
+      chordPanel.showReveal(currentChordExercise);
     } else {
-      btn.classList.add("wrong");
-      chordPanel.markWrongGuess(btn.textContent);
+      chordPanel.markWrong(btn);
     }
   },
-  onResolveChord: async () => {
-    if (!currentChordExercise) return;
+  onPlayResolution: async () => {
+    if (!currentChordExercise || !currentChordExercise.resolution) return;
     clearPlaybackTimers();
     await ensureAudioReady();
-
-    const stagger = controls.getStaggerSeconds();
-    const resNotes = currentChordExercise.resolutionNotes;
-    const targetName = currentChordExercise.resolutionSymbol;
-    const voiceLeading = currentChordExercise.resolutionVoiceLeading;
 
     staff.renderNotes(currentChordExercise.voicedNotes, "harmonic", null);
     engine.playChord(currentChordExercise.voicedNotes, {
       mode: "harmonic",
-      duration: stagger * 1.3,
+      duration: 1.1,
     });
 
     const timerId = setTimeout(() => {
-      staff.renderNotes(resNotes, "harmonic", null);
-      engine.playChord(resNotes, {
+      staff.renderNotes(currentChordExercise.resolution.notes, "harmonic", null);
+      engine.playChord(currentChordExercise.resolution.notes, {
         mode: "harmonic",
-        duration: stagger * 1.8,
+        duration: 1.6,
       });
-      chordPanel.showResolutionFeedback(targetName, resNotes, voiceLeading);
-    }, stagger * 1350);
-
+    }, 1150);
     playbackTimers.push(timerId);
   },
 });
 
-// 5. Top-Level View Switching (Intervals vs. Chords & Inversions)
-function switchView(view) {
+// 5. Top-Level View Switcher (Intervals <-> Chords & Inversions)
+function switchTopView(view) {
   clearPlaybackTimers();
-
   const isIntervals = view === "intervals";
+
   navIntervalsBtn.classList.toggle("active", isIntervals);
   navChordsBtn.classList.toggle("active", !isIntervals);
 
   intervalQuizSection.classList.toggle("hidden", !isIntervals);
   chordQuizContainer.classList.toggle("hidden", isIntervals);
 
-  const exerciseCard = controls.container.querySelector(".panel-card");
-  if (exerciseCard) {
-    exerciseCard.classList.toggle("hidden", !isIntervals);
+  const intervalControlsCard = document.querySelector("#controls-container > .panel-card:first-child");
+  if (intervalControlsCard) {
+    intervalControlsCard.classList.toggle("hidden", !isIntervals);
   }
 
-  staff.renderEmptyStaff(isIntervals && currentExercise ? currentExercise.keySignature : null);
+  staff.renderEmptyStaff(
+    isIntervals
+      ? generator.getVexKeySignature(controls.state.keyTonic, controls.state.scaleType)
+      : null
+  );
 }
 
-navIntervalsBtn.addEventListener("click", () => switchView("intervals"));
-navChordsBtn.addEventListener("click", () => switchView("chords"));
+navIntervalsBtn.addEventListener("click", () => switchTopView("intervals"));
+navChordsBtn.addEventListener("click", () => switchTopView("chords"));
 
 // 6. Interval Answer Buttons
 function buildQuizButtons() {
@@ -450,14 +491,14 @@ function resetQuizButtons() {
 function revealAnswer() {
   if (!currentExercise) return;
   clearPlaybackTimers();
-  const keyTag = currentExercise.activeKeyTonic ? " [" + currentExercise.activeKeyLabel + "]" : "";
   feedbackText.textContent =
     "Answer: " +
     currentExercise.interval.name +
     " (" +
     currentExercise.notes.join(" → ") +
-    ")" +
-    keyTag;
+    ") [" +
+    currentExercise.activeKeyLabel +
+    "]";
 
   staff.renderNotes(
     currentExercise.notes,
@@ -466,7 +507,7 @@ function revealAnswer() {
   );
 
   contextBtn.classList.remove("hidden");
-  harmonyDrawer.setExercise(currentExercise);
+  harmonyDrawer.prepareForExercise(currentExercise);
 
   const correctBtn = quizGrid.querySelector('.quiz-btn[data-id="' + currentExercise.interval.id + '"]');
   if (correctBtn) correctBtn.classList.add("correct");
@@ -499,11 +540,12 @@ function handleGuess(btn) {
     revealAnswer();
   } else {
     btn.classList.add("wrong");
-    const keyHint = currentExercise.activeKeyTonic
-      ? " (Active Key: " + currentExercise.activeKeyLabel + ")"
-      : "";
     feedbackText.textContent =
-      "Not quite (" + btn.textContent + ")" + keyHint + ". Try again or click Reveal on Staff.";
+      "Not quite (" +
+      btn.textContent +
+      ") [Mode: " +
+      currentExercise.activeKeyLabel +
+      "]. Try again or click Reveal on Staff.";
   }
 }
 
@@ -522,7 +564,7 @@ drillWeakIntervalsBtn.addEventListener("click", () => {
     feedbackText.textContent = "No missed intervals yet in this session!";
     return;
   }
-  switchView("intervals");
+  switchTopView("intervals");
   controls.state.allowedIntervals = new Set(weakIds);
   controls._syncIntervalChipsUI();
   feedbackText.textContent =
@@ -534,7 +576,7 @@ drillWeakChordsBtn.addEventListener("click", () => {
   if (weakIds.length === 0) {
     return;
   }
-  switchView("chords");
+  switchTopView("chords");
   chordPanel.state.allowedChords = new Set(weakIds);
   chordPanel.container.querySelectorAll(".chord-chip").forEach((chip) => {
     chip.classList.toggle("selected", chordPanel.state.allowedChords.has(chip.dataset.id));
