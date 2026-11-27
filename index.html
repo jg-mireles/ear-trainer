@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Harmonic Ear Trainer</title>
-  <link rel="stylesheet" href="styles.css?v=35" />
+  <link rel="stylesheet" href="styles.css?v=37" />
   <!-- External Audio, Music Theory, and Notation Libraries -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tonal/browser/tonal.min.js"></script>
@@ -20,7 +20,10 @@
           <button type="button" id="nav-chords">2. Chords & Inversions</button>
         </div>
       </div>
-      <span id="status-badge">Loading piano samples...</span>
+      <div class="header-badges">
+        <span id="session-badge" class="session-pill">Session: 0/0 (0%) · Streak: 0</span>
+        <span id="status-badge">Loading piano samples...</span>
+      </div>
     </header>
 
     <!-- Shared Controls & Harmonic Synth Lab (ControlsPanel.js) -->
@@ -38,7 +41,7 @@
           Hear in Context (Tonic Triad → Scale → Interval ↑)
         </button>
       </div>
-      <div id="harmony-context-container"></div>
+      <div id="harmony-context-container" class="hidden"></div>
     </section>
 
     <!-- VIEW B: Single Chords & Inversions Deck (ChordQuizPanel.js) -->
@@ -48,8 +51,32 @@
     <section class="panel-card">
       <div id="staff-container" class="staff-wrapper"></div>
     </section>
+
+    <!-- Collapsible Per-Session Drill Report -->
+    <section class="panel-card session-card">
+      <button type="button" id="session-drawer-toggle" class="harmony-toggle-btn">
+        <span>▸ Session Drill Report</span>
+        <small id="session-drawer-summary">0 first-try attempts</small>
+      </button>
+      <div id="session-drawer-body" class="harmony-drawer-body hidden">
+        <div class="session-actions">
+          <button type="button" id="btn-drill-weak-intervals" class="mini-btn">
+            Drill Weakest Intervals
+          </button>
+          <button type="button" id="btn-drill-weak-chords" class="mini-btn">
+            Drill Weakest Chords
+          </button>
+          <button type="button" id="btn-reset-session" class="mini-btn danger-outline">
+            Reset Session
+          </button>
+        </div>
+        <div id="session-breakdown-list" class="session-breakdown-list">
+          <p class="harmony-hint">Answer a few intervals or chords to see your per-item accuracy here.</p>
+        </div>
+      </div>
+    </section>
   </div>
 
-  <script type="module" src="main.js?v=32"></script>
+  <script type="module" src="main.js?v=37"></script>
 </body>
 </html>
