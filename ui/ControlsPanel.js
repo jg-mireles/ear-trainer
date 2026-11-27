@@ -1,51 +1,58 @@
 // ui/ControlsPanel.js
-// Manages UI controls, Key/Scale selection (including Fully Chromatic), multi-select interval pills, BPM slider, and Synth Lab
+// Manages Training Controls, Key/Scale Selection, Multi-Interval Pills, Stepper Sliders, and Synth Lab
 
-import { INTERVALS, KEY_TONICS, SCALE_TYPES } from "../theory/IntervalGenerator.js?v=31";
+import { INTERVALS, ROOT_POOL, KEY_TONICS, SCALE_TYPES } from "../theory/IntervalGenerator.js?v=31";
 
 const SYNTH_PRESETS = {
-  saw: {
-    label: "Warm Saw-ish",
-    harmonics: [1.0, 0.5, 0.33, 0.25, 0.2, 0.16, 0.14, 0.12],
-    inharmonicity: 0.0,
-    highDecayRate: 1.5,
-  },
-  sine: {
-    label: "Pure Sine (Fundamental)",
-    harmonics: [1.0, 0, 0, 0, 0, 0, 0, 0],
+  warm: {
+    harmonics: [1.0, 0.5, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01],
     inharmonicity: 0.0,
     highDecayRate: 0.5,
   },
+  sine: {
+    harmonics: [1.0, 0, 0, 0, 0, 0, 0, 0],
+    inharmonicity: 0.0,
+    highDecayRate: 0.0,
+  },
   clarinet: {
-    label: "Hollow / Odd Harmonics",
     harmonics: [1.0, 0.02, 0.75, 0.02, 0.5, 0.02, 0.3, 0.02],
     inharmonicity: 0.0,
-    highDecayRate: 1.2,
+    highDecayRate: 0.2,
   },
-  piano: {
-    label: "Stretched Piano String",
-    harmonics: [1.0, 0.65, 0.4, 0.28, 0.18, 0.1, 0.06, 0.03],
-    inharmonicity: 0.00045,
-    highDecayRate: 2.2,
+  stretched: {
+    harmonics: [1.0, 0.6, 0.4, 0.3, 0.2, 0.15, 0.1, 0.08],
+    inharmonicity: 0.0025,
+    highDecayRate: 0.7,
   },
   bell: {
-    label: "Metallic Inharmonic Bell",
-    harmonics: [0.8, 0.4, 0.9, 0.2, 0.7, 0.5, 0.6, 0.4],
-    inharmonicity: 0.0045,
-    highDecayRate: 0.6,
+    harmonics: [0.8, 0.2, 0.9, 0.1, 0.7, 0.4, 0.6, 0.3],
+    inharmonicity: 0.045,
+    highDecayRate: 0.4,
   },
 };
 
 export class ControlsPanel {
-  constructor(containerEl, synthInstance, callbacks = {}) {
+  constructor(
+    containerEl,
+    synthEngine,
+    { onNewExercise, onRepeat, onReveal, onModeChange, onTuningChange, onKeyChange } = {}
+  ) {
     this.container = containerEl;
-    this.synth = synthInstance;
-    this.callbacks = callbacks;
+    this.synth = synthEngine;
+    this.callbacks = {
+      onNewExercise,
+      onRepeat,
+      onReveal,
+      onModeChange,
+      onTuningChange,
+      onKeyChange,
+    };
 
     this.state = {
       keyTonic: "C",
       scaleType: "major",
-      allowedIntervals: INTERVALS.map((i) => i.id),
+      allowedIntervals: new Set(INTERVALS.map((i) => i.id)),
+      rootNote: "random",
       direction: "ascending",
       bpm: 90,
       metronomeClick: false,
@@ -61,13 +68,23 @@ export class ControlsPanel {
     return 60 / this.state.bpm;
   }
 
+  _getSnapshotState() {
+    return {
+      ...this.state,
+      allowedIntervals: Array.from(this.state.allowedIntervals),
+      stagger: this.getStaggerSeconds(),
+    };
+  }
+
+  // --- SECTION A: HTML Template ---
+
   _render() {
     const keyOptions = [
-      `<option value="chromatic">Fully Chromatic (Any Starting Note)</option>`,
-      `<option value="random">Random Key (Major / Minor)</option>`,
+      `<option value="random">Random Key (Bottom = Tonic)</option>`,
       ...KEY_TONICS.map(
-        (k) => `<option value="${k}" ${k === "C" ? "selected" : ""}>Key of ${k}</option>`
+        (k) => `<option value="${k}" ${k === "C" ? "selected" : ""}>Key of ${k} (Bottom = ${k})</option>`
       ),
+      `<option value="none">Any Key (Chromatic)</option>`,
     ].join("");
 
     const scaleOptions = SCALE_TYPES.map(
@@ -76,73 +93,83 @@ export class ControlsPanel {
 
     const intervalChips = INTERVALS.map(
       (int) => `
-        <button type="button"
-                class="interval-chip selected"
-                data-id="${int.id}"
-                title="${int.name}">
-          ${int.id}
+        <button type="button" class="interval-chip selected" data-id="${int.id}" title="${int.name}">
+          ${int.name} (${int.id})
         </button>`
     ).join("");
 
-    const presetOptions = Object.entries(SYNTH_PRESETS)
-      .map(([key, val]) => `<option value="${key}">${val.label}</option>`)
-      .join("");
+    const rootOptions = [
+      `<option value="random">Random Note</option>`,
+      ...ROOT_POOL.map(
+        (note) => `<option value="${note}">Fixed: ${note}</option>`
+      ),
+    ].join("");
 
     const harmonicSliders = this.synth.params.harmonics
       .map(
-        (amp, idx) => `
-        <div class="harmonic-col">
+        (val, idx) => `
+        <div class="harmonic-col slider-stepper">
+          <button type="button" class="step-btn" data-step="up" aria-label="Increase H${idx + 1}">+</button>
           <input type="range" class="harm-slider" data-index="${idx}"
-                 min="0" max="1" step="0.01" value="${amp}" />
+                 min="0" max="1" step="0.05" value="${val}" />
+          <button type="button" class="step-btn" data-step="down" aria-label="Decrease H${idx + 1}">−</button>
           <span>H${idx + 1}</span>
         </div>`
       )
       .join("");
 
     this.container.innerHTML = `
-      <section class="panel-card">
+      <div class="panel-card">
         <div class="section-header">
           <h2>1. Exercise & Tempo Settings</h2>
           <div class="mode-toggle">
-            <button type="button" id="btn-mode-easy" class="active">Easy (Piano)</button>
-            <button type="button" id="btn-mode-hard">Hard (Synth Lab)</button>
+            <button type="button" id="mode-easy" class="active">Easy (Piano)</button>
+            <button type="button" id="mode-hard">Hard (Synth Lab)</button>
           </div>
         </div>
 
         <div class="controls-grid">
           <label>
-            <span>Key / Tonality</span>
-            <select id="key-select">${keyOptions}</select>
+            <span>Key / Tonality (Bottom Note = Tonic)</span>
+            <div style="display: flex; gap: 6px;">
+              <select id="key-select" style="flex: 1.3;">${keyOptions}</select>
+              <select id="scale-select" style="flex: 0.9;">${scaleOptions}</select>
+            </div>
           </label>
 
           <label>
-            <span>Scale (Major / Minor)</span>
-            <select id="scale-select">${scaleOptions}</select>
+            <span>Chromatic Start Note (Any Key Only)</span>
+            <select id="root-select" disabled>${rootOptions}</select>
           </label>
 
           <label>
             <span>Playback Order</span>
             <select id="direction-select">
               <option value="harmonic">Same Time (Harmonic)</option>
-              <option value="ascending" selected>Lower → Higher (Ascending)</option>
-              <option value="descending">Higher → Lower (Descending)</option>
+              <option value="ascending" selected>Lower → Higher (Tonic → Upper)</option>
+              <option value="descending">Higher → Lower (Upper → Tonic)</option>
             </select>
           </label>
 
           <label>
-            <span>Tempo: <strong id="bpm-display">${this.state.bpm}</strong> BPM</span>
-            <input id="bpm-slider" type="range" min="40" max="200" value="${this.state.bpm}" />
+            <span>Metronome Tempo: <strong id="bpm-val">${this.state.bpm}</strong> BPM</span>
+            <div class="slider-stepper horizontal-stepper">
+              <button type="button" class="step-btn" data-step="down" aria-label="Decrease BPM">−</button>
+              <input id="bpm-slider" type="range" min="40" max="200" step="2" value="${this.state.bpm}" />
+              <button type="button" class="step-btn" data-step="up" aria-label="Increase BPM">+</button>
+            </div>
             <small class="checkbox-row">
-              <input type="checkbox" id="metronome-toggle" /> 2-beat count-in click
+              <input type="checkbox" id="click-toggle" /> Play 2-beat count-in click
             </small>
           </label>
 
+          <!-- Multi-Select Interval Pool -->
           <div class="interval-filter-box">
             <div class="interval-filter-header">
-              <span>Intervals Included (<strong id="selected-count">12</strong>/12)</span>
+              <span>Active Intervals (<strong id="active-count">${INTERVALS.length}</strong>/${INTERVALS.length})</span>
               <div class="filter-quick-btns">
-                <button type="button" id="btn-intervals-all" class="mini-btn">All</button>
-                <button type="button" id="btn-intervals-none" class="mini-btn">None</button>
+                <button type="button" id="intervals-all" class="mini-btn">All</button>
+                <button type="button" id="intervals-none" class="mini-btn">None</button>
               </div>
             </div>
             <div id="interval-chips" class="interval-chips">${intervalChips}</div>
@@ -151,21 +178,28 @@ export class ControlsPanel {
 
         <div class="action-row">
           <button type="button" id="btn-new" class="primary-btn">New Interval</button>
-          <button type="button" id="btn-repeat">Repeat Audio</button>
-          <button type="button" id="btn-reveal">Reveal on Staff</button>
+          <button type="button" id="btn-repeat" class="secondary-btn">Repeat Audio</button>
+          <button type="button" id="btn-reveal" class="secondary-btn">Reveal on Staff</button>
         </div>
-      </section>
+      </div>
 
-      <section id="synth-lab" class="panel-card hidden">
+      <!-- Hard Mode: Additive Synthesis Rack -->
+      <div id="synth-rack" class="panel-card hidden">
         <div class="section-header">
           <h2>2. Harmonic & Acoustic Physics Lab</h2>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <select id="tuning-select" aria-label="Tuning System">
               <option value="12-TET">Tuning: 12-TET (Equal)</option>
               <option value="JUST">Tuning: Just Intonation (Pure)</option>
               <option value="PYTHAGOREAN">Tuning: Pythagorean (3:2)</option>
             </select>
-            <select id="preset-select" aria-label="Timbre Preset">${presetOptions}</select>
+            <select id="preset-select" aria-label="Timbre Presets">
+              <option value="warm">Preset: Warm Saw-ish</option>
+              <option value="sine">Preset: Pure Sine (Fundamental Only)</option>
+              <option value="clarinet">Preset: Odd Harmonics (Clarinet)</option>
+              <option value="stretched">Preset: Stretched String (Inharmonic)</option>
+              <option value="bell">Preset: Metallic Bell</option>
+            </select>
           </div>
         </div>
 
@@ -173,67 +207,124 @@ export class ControlsPanel {
 
         <div class="physics-grid">
           <label>
-            <span>Inharmonicity Stretch (B): <strong id="inharm-val">0.0000</strong></span>
-            <input id="inharm-slider" type="range" min="0" max="0.006" step="0.0001" value="0" />
+            <span>Inharmonicity Stretch (B): <strong id="stretch-val">${this.synth.params.inharmonicity}</strong></span>
+            <div class="slider-stepper horizontal-stepper">
+              <button type="button" class="step-btn" data-step="down" aria-label="Decrease Stretch">−</button>
+              <input id="stretch-slider" type="range" min="0" max="0.05" step="0.0005"
+                     value="${this.synth.params.inharmonicity}" />
+              <button type="button" class="step-btn" data-step="up" aria-label="Increase Stretch">+</button>
+            </div>
           </label>
+
           <label>
-            <span>High-Harmonic Decay Rate: <strong id="decay-val">1.5</strong></span>
-            <input id="decay-slider" type="range" min="0.2" max="4.0" step="0.1" value="1.5" />
+            <span>High-Harmonic Decay: <strong id="decay-val">${this.synth.params.highDecayRate}</strong></span>
+            <div class="slider-stepper horizontal-stepper">
+              <button type="button" class="step-btn" data-step="down" aria-label="Decrease Decay">−</button>
+              <input id="decay-slider" type="range" min="0" max="1" step="0.05"
+                     value="${this.synth.params.highDecayRate}" />
+              <button type="button" class="step-btn" data-step="up" aria-label="Increase Decay">+</button>
+            </div>
           </label>
         </div>
-      </section>
+      </div>
     `;
   }
 
-  _syncChipsUI() {
-    const chips = this.container.querySelectorAll(".interval-chip");
-    chips.forEach((chip) => {
-      const isSelected = this.state.allowedIntervals.includes(chip.dataset.id);
+  // --- SECTION B: Event Bindings ---
+
+  _syncIntervalChipsUI() {
+    const countEl = this.container.querySelector("#active-count");
+    if (countEl) countEl.textContent = this.state.allowedIntervals.size;
+
+    this.container.querySelectorAll(".interval-chip").forEach((chip) => {
+      const isSelected = this.state.allowedIntervals.has(chip.dataset.id);
       chip.classList.toggle("selected", isSelected);
     });
-    const countEl = this.container.querySelector("#selected-count");
-    if (countEl) countEl.textContent = this.state.allowedIntervals.length;
+  }
+
+  _attachStepperControls() {
+    this.container.querySelectorAll(".slider-stepper").forEach((wrapper) => {
+      const slider = wrapper.querySelector('input[type="range"]');
+      const decBtn = wrapper.querySelector('[data-step="down"]');
+      const incBtn = wrapper.querySelector('[data-step="up"]');
+      if (!slider) return;
+
+      const step = parseFloat(slider.step) || 1;
+      const min = parseFloat(slider.min);
+      const max = parseFloat(slider.max);
+      const decimals = (slider.step.split(".")[1] || "").length;
+
+      const nudge = (delta) => {
+        const next = Math.min(max, Math.max(min, parseFloat(slider.value) + delta));
+        slider.value = next.toFixed(decimals);
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+
+      decBtn?.addEventListener("click", () => nudge(-step));
+      incBtn?.addEventListener("click", () => nudge(step));
+
+      slider.addEventListener(
+        "wheel",
+        (e) => {
+          e.preventDefault();
+          const multiplier = e.shiftKey ? 5 : 1;
+          nudge((e.deltaY < 0 ? step : -step) * multiplier);
+        },
+        { passive: false }
+      );
+    });
   }
 
   _bindEvents() {
     const q = (sel) => this.container.querySelector(sel);
 
-    const keySelect = q("#key-select");
-    const scaleSelect = q("#scale-select");
+    q("#mode-easy").addEventListener("click", () => this._setSoundMode("easy"));
+    q("#mode-hard").addEventListener("click", () => this._setSoundMode("hard"));
 
-    const triggerKeyChange = () => {
-      this.state.keyTonic = keySelect.value;
-      this.state.scaleType = scaleSelect.value;
-      scaleSelect.disabled = this.state.keyTonic === "chromatic";
+    const notifyKeyChange = () => {
+      const isChromatic = this.state.keyTonic === "none";
+      q("#scale-select").disabled = isChromatic;
+      q("#root-select").disabled = !isChromatic;
+
       if (this.callbacks.onKeyChange) {
         this.callbacks.onKeyChange(this.state.keyTonic, this.state.scaleType);
       }
     };
 
-    keySelect.addEventListener("change", triggerKeyChange);
-    scaleSelect.addEventListener("change", triggerKeyChange);
+    q("#key-select").addEventListener("change", (e) => {
+      this.state.keyTonic = e.target.value;
+      notifyKeyChange();
+    });
+
+    q("#scale-select").addEventListener("change", (e) => {
+      this.state.scaleType = e.target.value;
+      notifyKeyChange();
+    });
+
+    q("#root-select").addEventListener("change", (e) => {
+      this.state.rootNote = e.target.value;
+    });
 
     this.container.querySelectorAll(".interval-chip").forEach((chip) => {
       chip.addEventListener("click", () => {
         const id = chip.dataset.id;
-        const idx = this.state.allowedIntervals.indexOf(id);
-        if (idx >= 0) {
-          this.state.allowedIntervals.splice(idx, 1);
+        if (this.state.allowedIntervals.has(id)) {
+          this.state.allowedIntervals.delete(id);
         } else {
-          this.state.allowedIntervals.push(id);
+          this.state.allowedIntervals.add(id);
         }
-        this._syncChipsUI();
+        this._syncIntervalChipsUI();
       });
     });
 
-    q("#btn-intervals-all").addEventListener("click", () => {
-      this.state.allowedIntervals = INTERVALS.map((i) => i.id);
-      this._syncChipsUI();
+    q("#intervals-all").addEventListener("click", () => {
+      this.state.allowedIntervals = new Set(INTERVALS.map((i) => i.id));
+      this._syncIntervalChipsUI();
     });
 
-    q("#btn-intervals-none").addEventListener("click", () => {
-      this.state.allowedIntervals = [];
-      this._syncChipsUI();
+    q("#intervals-none").addEventListener("click", () => {
+      this.state.allowedIntervals.clear();
+      this._syncIntervalChipsUI();
     });
 
     q("#direction-select").addEventListener("change", (e) => {
@@ -242,30 +333,31 @@ export class ControlsPanel {
 
     q("#bpm-slider").addEventListener("input", (e) => {
       this.state.bpm = Number(e.target.value);
-      q("#bpm-display").textContent = this.state.bpm;
+      q("#bpm-val").textContent = this.state.bpm;
     });
 
-    q("#metronome-toggle").addEventListener("change", (e) => {
+    q("#click-toggle").addEventListener("change", (e) => {
       this.state.metronomeClick = e.target.checked;
     });
 
-    q("#btn-mode-easy").addEventListener("click", () => this._setSoundMode("easy"));
-    q("#btn-mode-hard").addEventListener("click", () => this._setSoundMode("hard"));
-
     q("#btn-new").addEventListener("click", () => {
-      if (this.state.allowedIntervals.length === 0) {
-        this.state.allowedIntervals = INTERVALS.map((i) => i.id);
-        this._syncChipsUI();
+      if (this.state.allowedIntervals.size === 0) {
+        this.state.allowedIntervals = new Set(INTERVALS.map((i) => i.id));
+        this._syncIntervalChipsUI();
       }
-      this.callbacks.onNewExercise?.(this.getOptions());
+      if (this.callbacks.onNewExercise) {
+        this.callbacks.onNewExercise(this._getSnapshotState());
+      }
     });
 
     q("#btn-repeat").addEventListener("click", () => {
-      this.callbacks.onRepeat?.(this.getOptions());
+      if (this.callbacks.onRepeat) {
+        this.callbacks.onRepeat(this._getSnapshotState());
+      }
     });
 
     q("#btn-reveal").addEventListener("click", () => {
-      this.callbacks.onReveal?.();
+      if (this.callbacks.onReveal) this.callbacks.onReveal();
     });
 
     q("#tuning-select").addEventListener("change", (e) => {
@@ -275,59 +367,57 @@ export class ControlsPanel {
       }
     });
 
-    q("#preset-select").addEventListener("change", (e) => {
-      const preset = SYNTH_PRESETS[e.target.value];
-      if (!preset) return;
-
-      this.synth.params.harmonics = [...preset.harmonics];
-      this.synth.params.inharmonicity = preset.inharmonicity;
-      this.synth.params.highDecayRate = preset.highDecayRate;
-
-      this.container.querySelectorAll(".harm-slider").forEach((sl, idx) => {
-        sl.value = preset.harmonics[idx];
-      });
-      q("#inharm-slider").value = preset.inharmonicity;
-      q("#inharm-val").textContent = preset.inharmonicity.toFixed(4);
-      q("#decay-slider").value = preset.highDecayRate;
-      q("#decay-val").textContent = preset.highDecayRate.toFixed(1);
-    });
-
     this.container.querySelectorAll(".harm-slider").forEach((slider) => {
       slider.addEventListener("input", (e) => {
         const idx = Number(e.target.dataset.index);
-        this.synth.params.harmonics[idx] = Number(e.target.value);
+        this.synth.setHarmonic(idx, Number(e.target.value));
       });
     });
 
-    q("#inharm-slider").addEventListener("input", (e) => {
+    q("#stretch-slider").addEventListener("input", (e) => {
       const val = Number(e.target.value);
-      this.synth.params.inharmonicity = val;
-      q("#inharm-val").textContent = val.toFixed(4);
+      this.synth.setInharmonicity(val);
+      q("#stretch-val").textContent = val;
     });
 
     q("#decay-slider").addEventListener("input", (e) => {
       const val = Number(e.target.value);
-      this.synth.params.highDecayRate = val;
-      q("#decay-val").textContent = val.toFixed(1);
+      this.synth.setHighDecayRate(val);
+      q("#decay-val").textContent = val;
     });
+
+    q("#preset-select").addEventListener("change", (e) => {
+      const preset = SYNTH_PRESETS[e.target.value];
+      if (!preset) return;
+
+      preset.harmonics.forEach((amp, idx) => {
+        this.synth.setHarmonic(idx, amp);
+        const slider = this.container.querySelector(`.harm-slider[data-index="${idx}"]`);
+        if (slider) slider.value = amp;
+      });
+
+      this.synth.setInharmonicity(preset.inharmonicity);
+      q("#stretch-slider").value = preset.inharmonicity;
+      q("#stretch-val").textContent = preset.inharmonicity;
+
+      this.synth.setHighDecayRate(preset.highDecayRate);
+      q("#decay-slider").value = preset.highDecayRate;
+      q("#decay-val").textContent = preset.highDecayRate;
+    });
+
+    this._attachStepperControls();
   }
 
   _setSoundMode(mode) {
     this.state.soundMode = mode;
-    const isHard = mode === "hard";
-    this.container.querySelector("#btn-mode-easy").classList.toggle("active", !isHard);
-    this.container.querySelector("#btn-mode-hard").classList.toggle("active", isHard);
-    this.container.querySelector("#synth-lab").classList.toggle("hidden", !isHard);
+    const easyBtn = this.container.querySelector("#mode-easy");
+    const hardBtn = this.container.querySelector("#mode-hard");
+    const rack = this.container.querySelector("#synth-rack");
 
-    if (this.callbacks.onModeChange) {
-      this.callbacks.onModeChange(mode);
-    }
-  }
+    easyBtn.classList.toggle("active", mode === "easy");
+    hardBtn.classList.toggle("active", mode === "hard");
+    rack.classList.toggle("hidden", mode === "easy");
 
-  getOptions() {
-    return {
-      ...this.state,
-      stagger: this.getStaggerSeconds(),
-    };
+    if (this.callbacks.onModeChange) this.callbacks.onModeChange(mode);
   }
 }
