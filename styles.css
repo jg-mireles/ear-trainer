@@ -182,6 +182,48 @@ select, button {
   cursor: pointer;
 }
 
+/* Stepper Buttons for Sliders */
+.horizontal-stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.horizontal-stepper input[type="range"] {
+  flex: 1;
+}
+
+.step-btn {
+  width: 28px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+}
+
+.step-btn:hover {
+  background: var(--border);
+}
+
+.step-btn:active {
+  transform: scale(0.95);
+}
+
+.harmonic-col .step-btn {
+  width: 100%;
+  max-width: 34px;
+  height: 22px;
+  min-height: 22px;
+}
+
 /* Quiz Answer Buttons & Fluid Grand Staff */
 .quiz-grid {
   display: grid;
@@ -361,4 +403,32 @@ select, button {
   font-size: 0.85rem;
 }
 
-.satb-step-title
+.satb-step-title {
+  margin-bottom: 6px;
+}
+
+.satb-voice-list {
+  margin: 0 0 6px;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.satb-voice-list span {
+  opacity: 0.8;
+}
+
+.satb-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rule-badge {
+  font-size: 0.78rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.15);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+}
