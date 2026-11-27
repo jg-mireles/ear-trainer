@@ -1,7 +1,7 @@
 // ui/ControlsPanel.js
 // Manages Training Controls, Key/Scale Selection, Multi-Interval Pills, Stepper Sliders, and Synth Lab
 
-import { INTERVALS, ROOT_POOL, KEY_TONICS, SCALE_TYPES } from "../theory/IntervalGenerator.js?v=31";
+import { INTERVALS, ROOT_POOL, KEY_TONICS, SCALE_TYPES } from "../theory/IntervalGenerator.js?v=35";
 
 const SYNTH_PRESETS = {
   warm: {
