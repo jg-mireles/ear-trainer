@@ -3,6 +3,21 @@
 
 import { INTERVALS, KEY_TONICS, SCALE_TYPES } from "../theory/IntervalGenerator.js?v=35";
 
+const HARMONIC_LABELS = [
+  { title: "H1", desc: "Fundamental" },
+  { title: "H2", desc: "Octave" },
+  { title: "H3", desc: "Oct + 5th (+2¢)" },
+  { title: "H4", desc: "2 Octaves" },
+  { title: "H5", desc: "2 Oct + M3 (−14¢)" },
+  { title: "H6", desc: "2 Oct + 5th (+2¢)" },
+  { title: "H7", desc: "2 Oct + m7 (−31¢)" },
+  { title: "H8", desc: "3 Octaves" },
+  { title: "H9", desc: "3 Oct + M2 (+4¢)" },
+  { title: "H10", desc: "3 Oct + M3 (−14¢)" },
+  { title: "H11", desc: "3 Oct + ♯4 (+51¢)" },
+  { title: "H12", desc: "3 Oct + 5th (+2¢)" },
+];
+
 const SYNTH_PRESETS = {
   warm: {
     harmonics: [1.0, 0.5, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01],
@@ -98,16 +113,18 @@ export class ControlsPanel {
     ).join("");
 
     const harmonicSliders = this.synth.params.harmonics
-      .map(
-        (val, idx) => `
-        <div class="harmonic-col slider-stepper">
-          <button type="button" class="step-btn" data-step="up" aria-label="Increase H${idx + 1}">+</button>
+      .map((val, idx) => {
+        const meta = HARMONIC_LABELS[idx] || { title: `H${idx + 1}`, desc: `${idx + 1}×f₀` };
+        return `
+        <div class="harmonic-col slider-stepper" title="${meta.title}: ${meta.desc}">
+          <button type="button" class="step-btn" data-step="up" aria-label="Increase ${meta.title}">+</button>
           <input type="range" class="harm-slider" data-index="${idx}"
                  min="0" max="1" step="0.05" value="${val}" />
-          <button type="button" class="step-btn" data-step="down" aria-label="Decrease H${idx + 1}">−</button>
-          <span>H${idx + 1}</span>
-        </div>`
-      )
+          <button type="button" class="step-btn" data-step="down" aria-label="Decrease ${meta.title}">−</button>
+          <span class="harm-title">${meta.title}</span>
+          <span class="harm-desc">${meta.desc}</span>
+        </div>`;
+      })
       .join("");
 
     this.container.innerHTML = `
