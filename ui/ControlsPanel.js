@@ -1,7 +1,7 @@
 // ui/ControlsPanel.js
 // Manages Training Controls, Key/Scale Selection, Multi-Interval Pills, Stepper Sliders, and Synth Lab
 
-import { INTERVALS, ROOT_POOL, KEY_TONICS, SCALE_TYPES } from "../theory/IntervalGenerator.js?v=35";
+import { INTERVALS, KEY_TONICS, SCALE_TYPES } from "../theory/IntervalGenerator.js?v=35";
 
 const SYNTH_PRESETS = {
   warm: {
@@ -52,7 +52,6 @@ export class ControlsPanel {
       keyTonic: "C",
       scaleType: "major",
       allowedIntervals: new Set(INTERVALS.map((i) => i.id)),
-      rootNote: "random",
       direction: "ascending",
       bpm: 90,
       metronomeClick: false,
@@ -80,11 +79,11 @@ export class ControlsPanel {
 
   _render() {
     const keyOptions = [
-      `<option value="random">Random Key (Bottom = Tonic)</option>`,
+      `<option value="random">Random Key (Tonic-Anchored)</option>`,
       ...KEY_TONICS.map(
-        (k) => `<option value="${k}" ${k === "C" ? "selected" : ""}>Key of ${k} (Bottom = ${k})</option>`
+        (k) => `<option value="${k}" ${k === "C" ? "selected" : ""}>Key of ${k}</option>`
       ),
-      `<option value="none">Any Key (Chromatic)</option>`,
+      `<option value="chromatic">Fully Chromatic (Any Starting Note)</option>`,
     ].join("");
 
     const scaleOptions = SCALE_TYPES.map(
@@ -97,13 +96,6 @@ export class ControlsPanel {
           ${int.name} (${int.id})
         </button>`
     ).join("");
-
-    const rootOptions = [
-      `<option value="random">Random Note</option>`,
-      ...ROOT_POOL.map(
-        (note) => `<option value="${note}">Fixed: ${note}</option>`
-      ),
-    ].join("");
 
     const harmonicSliders = this.synth.params.harmonics
       .map(
@@ -130,16 +122,11 @@ export class ControlsPanel {
 
         <div class="controls-grid">
           <label>
-            <span>Key / Tonality (Bottom Note = Tonic)</span>
+            <span>Key / Tonality</span>
             <div style="display: flex; gap: 6px;">
               <select id="key-select" style="flex: 1.3;">${keyOptions}</select>
               <select id="scale-select" style="flex: 0.9;">${scaleOptions}</select>
             </div>
-          </label>
-
-          <label>
-            <span>Chromatic Start Note (Any Key Only)</span>
-            <select id="root-select" disabled>${rootOptions}</select>
           </label>
 
           <label>
@@ -282,9 +269,8 @@ export class ControlsPanel {
     q("#mode-hard").addEventListener("click", () => this._setSoundMode("hard"));
 
     const notifyKeyChange = () => {
-      const isChromatic = this.state.keyTonic === "none";
+      const isChromatic = this.state.keyTonic === "chromatic";
       q("#scale-select").disabled = isChromatic;
-      q("#root-select").disabled = !isChromatic;
 
       if (this.callbacks.onKeyChange) {
         this.callbacks.onKeyChange(this.state.keyTonic, this.state.scaleType);
@@ -299,10 +285,6 @@ export class ControlsPanel {
     q("#scale-select").addEventListener("change", (e) => {
       this.state.scaleType = e.target.value;
       notifyKeyChange();
-    });
-
-    q("#root-select").addEventListener("change", (e) => {
-      this.state.rootNote = e.target.value;
     });
 
     this.container.querySelectorAll(".interval-chip").forEach((chip) => {
