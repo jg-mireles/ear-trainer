@@ -1,7 +1,7 @@
 // ui/ControlsPanel.js
 // Manages Training Controls, Key/Scale Selection, Multi-Interval Pills, Stepper Sliders, and Synth Lab
 
-import { INTERVALS, KEY_TONICS, SCALE_TYPES } from "../theory/IntervalGenerator.js?v=37";
+import { INTERVALS, KEY_TONICS, SCALE_TYPES } from "../theory/IntervalGenerator.js?v=38";
 
 const HARMONIC_LABELS = [
   { title: "H1", desc: "Fundamental" },
